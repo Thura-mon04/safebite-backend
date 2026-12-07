@@ -27,4 +27,3 @@ jobs:
             sudo chown -R ubuntu:www-data storage bootstrap/cache
             sudo chmod -R 775 storage bootstrap/cache
             sudo systemctl reload php8.5-fpm
-EOF
