@@ -1,4 +1,3 @@
-cd ~/path/to/safebite-backend && mkdir -p .github/workflows && cat <<'EOF' > .github/workflows/deploy.yml
 name: Deploy SafeBite Backend
 
 on:
