@@ -21,6 +21,7 @@ jobs:
             git fetch origin main
             git reset --hard origin/main
             composer install --no-dev --optimize-autoloader --no-interaction
+            php artisan config:clear
             php artisan migrate --force
             php artisan config:cache
             php artisan route:cache
