@@ -19,7 +19,7 @@ jobs:
             set -e
             cd /var/www/safebite/backend
             git fetch origin main
-            git pull --ff-only origin main
+            git reset --hard origin/main
             composer install --no-dev --optimize-autoloader --no-interaction
             php artisan migrate --force
             php artisan config:cache
@@ -27,4 +27,3 @@ jobs:
             sudo chown -R ubuntu:www-data storage bootstrap/cache
             sudo chmod -R 775 storage bootstrap/cache
             sudo systemctl reload php8.5-fpm
-            
