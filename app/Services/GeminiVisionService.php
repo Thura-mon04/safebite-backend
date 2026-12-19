@@ -81,56 +81,38 @@ class GeminiVisionService
             'generationConfig' => ['responseMimeType' => 'application/json', 'responseJsonSchema' => $schema, 'temperature' => 0],
         ];
 
-        $models = array_values(array_unique([
-            $model,
-            config('services.gemini.fallback_model', 'gemini-3.5-flash-lite'),
-        ]));
-        $requestedModel = $model;
-        $response = null;
-        $timeout = (int) config('services.gemini.timeout', 12);
+        $timeout = max(1, (int) config('services.gemini.timeout', 30));
+        $url = 'https://generativelanguage.googleapis.com/v1beta/models/'.rawurlencode($model).':generateContent';
 
-        foreach ($models as $modelIndex => $requestedModel) {
-            $url = 'https://generativelanguage.googleapis.com/v1beta/models/'.rawurlencode($requestedModel).':generateContent';
-            try {
-                $response = Http::acceptJson()->withHeaders(['x-goog-api-key' => $apiKey])
-                    ->timeout($timeout)
-                    ->post($url, $payload);
-            } catch (ConnectionException $exception) {
-                Log::warning('Gemini label analysis connection failed.', [
-                    'model' => $requestedModel,
-                    'exception' => $exception::class,
-                    'reason' => substr($exception->getMessage(), 0, 300),
-                ]);
-
-                if ($modelIndex < count($models) - 1) {
-                    continue;
-                }
-
-                throw new RuntimeException('Gemini service timed out or could not be reached.', previous: $exception);
-            }
-
-            if ($response->status() !== 503 || $modelIndex === count($models) - 1) {
-                break;
-            }
-
-            usleep(300_000);
+        try {
+            $response = Http::acceptJson()->withHeaders(['x-goog-api-key' => $apiKey])
+                ->connectTimeout(min(5, $timeout))
+                ->timeout($timeout)
+                ->post($url, $payload);
+        } catch (ConnectionException $exception) {
+            throw new RuntimeException('Gemini service timed out or could not be reached.', previous: $exception);
         }
 
-        if ($response === null) {
-            throw new RuntimeException('Gemini service timed out or could not be reached.');
-        }
-
-        if ($response->status() === 429) {
-            throw new RuntimeException('Gemini rate limit or quota exceeded.');
-        }
         if ($response->failed()) {
             Log::warning('Gemini label analysis request failed.', [
                 'status' => $response->status(),
-                'model' => $requestedModel,
+                'model' => $model,
                 'provider_error_status' => $response->json('error.status'),
                 'provider_error_code' => $response->json('error.code'),
-                'provider_error_message' => substr((string) $response->json('error.message', ''), 0, 500),
             ]);
+
+            if ($response->status() === 429) {
+                throw new RuntimeException('Gemini rate limit or quota exceeded.');
+            }
+
+            if ($response->status() === 400 && $response->json('error.status') === 'INVALID_ARGUMENT') {
+                $providerMessage = $response->json('error.message');
+
+                if (is_string($providerMessage) && (str_contains(strtolower($providerMessage), 'unable to process input image')
+                    || str_contains(strtolower($providerMessage), 'provided image is not valid'))) {
+                    throw new RuntimeException('The uploaded image could not be processed.');
+                }
+            }
 
             if ($response->json('error.status') === 'FAILED_PRECONDITION') {
                 throw new RuntimeException('Gemini rejected this request because the API project or request location is not eligible. Check Gemini API region availability and project setup.');
@@ -141,12 +123,17 @@ class GeminiVisionService
 
         $text = $response->json('candidates.0.content.parts.0.text');
         $data = is_string($text) ? json_decode($text, true) : null;
-        if (! is_array($data) || ! isset($data['nutrition']) || ! is_array($data['nutrition'])) {
+        if (! is_array($data) || ! isset($data['nutrition']) || ! is_array($data['nutrition'])
+            || ($data['nutrition'] !== [] && array_is_list($data['nutrition']))) {
             throw new RuntimeException('Gemini returned invalid structured data.');
         }
 
         foreach (['product_name', 'brand', 'serving_size', 'servings_per_container', 'country_of_origin'] as $field) {
             $data[$field] ??= null;
+
+            if ($data[$field] !== null && ! is_string($data[$field])) {
+                throw new RuntimeException('Gemini returned invalid structured data.');
+            }
         }
 
         $nutritionFields = [
@@ -155,10 +142,14 @@ class GeminiVisionService
         ];
         foreach ($nutritionFields as $field) {
             $data['nutrition'][$field] ??= null;
+
+            if ($data['nutrition'][$field] !== null && ! is_string($data['nutrition'][$field])) {
+                throw new RuntimeException('Gemini returned invalid structured data.');
+            }
         }
 
         foreach (['ingredients', 'additives', 'allergens', 'health_concerns', 'unreadable_fields', 'warnings'] as $key) {
-            if (! isset($data[$key]) || ! is_array($data[$key])) {
+            if (! isset($data[$key]) || ! is_array($data[$key]) || ! array_is_list($data[$key])) {
                 throw new RuntimeException('Gemini returned invalid structured data.');
             }
         }
@@ -183,8 +174,15 @@ class GeminiVisionService
                 || ! is_string($concern['preference_key'] ?? null)
                 || ! in_array($concern['status'] ?? null, ['needs_review', 'no_conflict_detected', 'unable_to_assess'], true)
                 || ! is_array($concern['evidence'] ?? null)
+                || ! array_is_list($concern['evidence'])
                 || ! is_string($concern['message_my'] ?? null)) {
                 throw new RuntimeException('Gemini returned invalid structured data.');
+            }
+
+            foreach ($concern['evidence'] as $evidence) {
+                if (! is_string($evidence)) {
+                    throw new RuntimeException('Gemini returned invalid structured data.');
+                }
             }
         }
 

@@ -2,10 +2,12 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Mockery;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class AnalyzeFoodLabelTest extends TestCase
@@ -16,57 +18,72 @@ class AnalyzeFoodLabelTest extends TestCase
         config([
             'services.gemini.api_key' => 'test-key',
             'services.gemini.model' => 'gemini-3.5-flash-lite',
-            'services.gemini.fallback_model' => 'gemini-3.8-flash',
+            'services.gemini.timeout' => 30,
         ]);
+        Http::preventStrayRequests();
     }
 
     public function test_it_returns_structured_label_data_from_gemini(): void
     {
         $labelData = [
             'product_name' => 'Snack', 'brand' => null, 'serving_size' => '30g', 'servings_per_container' => null,
-            'nutrition' => ['calories' => '120'], 'ingredients' => [['original_name' => 'sugar', 'myanmar_explanation' => 'သကြား']], 'additives' => [], 'allergens' => [], 'health_concerns' => [],
-            'country_of_origin' => null, 'unreadable_fields' => [], 'warnings' => [],
+            'nutrition' => ['calories' => '120', 'total_sugars' => '0g'], 'ingredients' => [['original_name' => 'sugar', 'myanmar_explanation' => 'သကြား']], 'additives' => [], 'allergens' => [],
+            'health_concerns' => [['preference_key' => 'milk', 'status' => 'unable_to_assess', 'evidence' => [], 'message_my' => 'မသေချာပါ။']],
+            'country_of_origin' => null, 'unreadable_fields' => ['sodium'], 'warnings' => ['Sodium is unreadable.'],
         ];
         Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
             'candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]],
         ], 200)]);
 
-        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.jpg')])
-            ->assertOk()->assertJsonPath('success', true)->assertJsonPath('data.product_name', 'Snack')
-            ->assertJsonPath('data.ingredients.0.original_name', 'sugar')
-            ->assertJsonPath('data.ingredients.0.myanmar_explanation', 'သကြား');
+        $expectedData = $labelData;
+        $expectedData['nutrition'] = [
+            'calories' => '120', 'total_fat' => null, 'saturated_fat' => null, 'trans_fat' => null,
+            'cholesterol' => null, 'sodium' => null, 'total_carbohydrates' => null,
+            'dietary_fiber' => null, 'total_sugars' => '0g', 'added_sugars' => null, 'protein' => null,
+        ];
+
+        $this->post('/api/analyze-food-label', [
+            'image' => UploadedFile::fake()->image('label.jpg'),
+            'dietary_preferences' => ['vegan'],
+            'allergens_to_avoid' => ['milk'],
+        ], ['Accept' => 'application/json'])
+            ->assertOk()->assertExactJson(['success' => true, 'data' => $expectedData]);
+
+        Http::assertSentCount(1);
         Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'generativelanguage.googleapis.com')
             && isset($request['contents'])
             && isset($request['generationConfig']['responseJsonSchema'])
             && $request->hasHeader('x-goog-api-key', 'test-key')
+            && str_contains($request['contents'][0]['parts'][0]['text'], '"dietary_preferences":["vegan"]')
+            && str_contains($request['contents'][0]['parts'][0]['text'], '"allergens_to_avoid":["milk"]')
             && ! str_contains($request->url(), 'key='));
     }
 
-    public function test_it_retries_a_transient_gemini_connection_failure(): void
+    #[TestWith(['cURL error 6: Could not resolve host; test-key'])]
+    #[TestWith(['cURL error 28: Operation timed out; test-key'])]
+    public function test_it_returns_502_without_retrying_connection_failures(string $reason): void
     {
-        $labelData = [
-            'nutrition' => [], 'ingredients' => [], 'additives' => [], 'allergens' => [], 'health_concerns' => [],
-            'unreadable_fields' => [], 'warnings' => [],
-        ];
-        $successResponse = ['candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]]];
-        $attempts = 0;
-        Http::fake(function (Request $request) use (&$attempts, $successResponse) {
-            $attempts++;
-            if ($attempts === 1) {
-                throw new ConnectionException('simulated connection failure');
-            }
-
-            return Http::response($successResponse, 200);
-        });
+        Log::spy();
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::failedConnection($reason)]);
 
         $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.jpg')])
-            ->assertOk();
+            ->assertStatus(502)->assertExactJson([
+                'success' => false,
+                'message' => 'Gemini service timed out or could not be reached.',
+            ]);
 
-        $this->assertSame(2, $attempts);
+        Http::assertSentCount(1);
+        Log::shouldHaveReceived('warning')->with('Food label analysis failed.', Mockery::on(
+            fn (array $context): bool => $context['status'] === 502
+                && $context['reason'] === 'Gemini service timed out or could not be reached.'
+                && is_int($context['elapsed_ms'])
+                && ! str_contains(json_encode($context), 'test-key'),
+        ))->once();
     }
 
     public function test_it_rejects_missing_or_unsupported_images(): void
     {
+        Http::fake();
         $this->postJson('/api/analyze-food-label')->assertUnprocessable()->assertJsonValidationErrors('image');
         $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->create('label.gif', 10, 'image/gif')])
             ->assertUnprocessable()->assertJsonValidationErrors('image');
@@ -74,6 +91,7 @@ class AnalyzeFoodLabelTest extends TestCase
             'image' => UploadedFile::fake()->image('label.jpg'),
             'dietary_preferences' => ['not_a_supported_preference'],
         ])->assertUnprocessable()->assertJsonValidationErrors('dietary_preferences.0');
+        Http::assertNothingSent();
     }
 
     public function test_it_flags_salt_when_the_user_selected_low_salt(): void
@@ -112,10 +130,12 @@ class AnalyzeFoodLabelTest extends TestCase
             ->push(['candidates' => [['content' => ['parts' => [['text' => 'not json']]]]]], 200)]);
         $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])->assertStatus(429)->assertJson(['success' => false]);
 
-        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])->assertStatus(502);
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertStatus(502)->assertExactJson(['success' => false, 'message' => 'Gemini returned invalid structured data.']);
+        Http::assertSentCount(2);
     }
 
-    public function test_it_uses_the_fallback_model_after_primary_is_unavailable(): void
+    public function test_it_returns_502_without_a_fallback_call_when_gemini_is_unavailable(): void
     {
         $data = [
             'nutrition' => [], 'ingredients' => [], 'additives' => [], 'allergens' => [], 'health_concerns' => [],
@@ -126,29 +146,35 @@ class AnalyzeFoodLabelTest extends TestCase
             ->push(['error' => ['status' => 'UNAVAILABLE']], 503)
             ->push($successResponse, 200)]);
 
-        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])->assertOk();
-        Http::assertSentCount(2);
-        Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'models/gemini-3.8-flash:generateContent'));
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertStatus(502)->assertJsonPath('success', false);
+        Http::assertSentCount(1);
     }
 
-    public function test_it_returns_a_gateway_error_if_both_models_are_unavailable(): void
+    public function test_six_frontend_attempts_make_at_most_six_gemini_calls(): void
     {
-        Http::fake(['generativelanguage.googleapis.com/*' => Http::sequence()
-            ->push(['error' => ['status' => 'UNAVAILABLE']], 503)
-            ->push(['error' => ['status' => 'UNAVAILABLE']], 503)]);
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['error' => ['status' => 'UNAVAILABLE']], 503)]);
 
-        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])->assertStatus(502);
-        Http::assertSentCount(2);
+        for ($attempt = 0; $attempt < 6; $attempt++) {
+            $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+                ->assertStatus(502)->assertJsonPath('success', false);
+        }
+
+        Http::assertSentCount(6);
     }
 
     public function test_it_reports_missing_gemini_configuration(): void
     {
+        Http::fake();
         config(['services.gemini.api_key' => null]);
-        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.webp')])->assertStatus(503);
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.webp')])
+            ->assertStatus(503)->assertExactJson(['success' => false, 'message' => 'Gemini API is not configured.']);
+        Http::assertNothingSent();
     }
 
     public function test_it_returns_a_retryable_json_response_when_rate_limited(): void
     {
+        $this->freezeTime();
         $data = [
             'nutrition' => [], 'ingredients' => [], 'additives' => [], 'allergens' => [], 'health_concerns' => [],
             'unreadable_fields' => [], 'warnings' => [],
@@ -168,6 +194,200 @@ class AnalyzeFoodLabelTest extends TestCase
             ->assertStatus(429)
             ->assertJsonPath('success', false)
             ->assertHeader('Retry-After');
+
+        Http::assertSentCount(10);
+    }
+
+    #[TestWith([500, 'INTERNAL'])]
+    #[TestWith([502, 'BAD_GATEWAY'])]
+    #[TestWith([504, 'DEADLINE_EXCEEDED'])]
+    #[TestWith([408, 'DEADLINE_EXCEEDED'])]
+    #[TestWith([400, 'INVALID_ARGUMENT'])]
+    #[TestWith([401, 'UNAUTHENTICATED'])]
+    #[TestWith([403, 'PERMISSION_DENIED'])]
+    #[TestWith([404, 'NOT_FOUND'])]
+    public function test_it_returns_502_and_safe_logs_for_provider_failures(int $status, string $providerStatus): void
+    {
+        Log::spy();
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'error' => ['code' => $status, 'status' => $providerStatus, 'message' => 'private label data and test-key'],
+        ], $status)]);
+
+        $this->post('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertStatus(502)->assertExactJson([
+                'success' => false, 'message' => 'Gemini could not analyze the uploaded image.',
+            ]);
+
+        Http::assertSentCount(1);
+        Log::shouldHaveReceived('warning')->with('Gemini label analysis request failed.', [
+            'status' => $status,
+            'model' => 'gemini-3.5-flash-lite',
+            'provider_error_status' => $providerStatus,
+            'provider_error_code' => $status,
+        ])->once();
+        Log::shouldHaveReceived('warning')->with('Food label analysis failed.', Mockery::on(
+            fn (array $context): bool => $context['status'] === 502
+                && $context['reason'] === 'Gemini could not analyze the uploaded image.'
+                && is_int($context['elapsed_ms'])
+                && ! str_contains(json_encode($context), 'test-key')
+                && ! str_contains(json_encode($context), 'private label data'),
+        ))->once();
+    }
+
+    public function test_it_returns_502_for_a_gemini_project_or_location_precondition_failure(): void
+    {
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'error' => ['status' => 'FAILED_PRECONDITION'],
+        ], 400)]);
+
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertStatus(502)->assertExactJson([
+                'success' => false,
+                'message' => 'Gemini rejected this request because the API project or request location is not eligible. Check Gemini API region availability and project setup.',
+            ]);
+
+        Http::assertSentCount(1);
+    }
+
+    #[TestWith(['Unable to process input image. Please retry.'])]
+    #[TestWith(['Provided image is not valid.'])]
+    public function test_it_returns_422_without_retrying_images_rejected_by_gemini(string $message): void
+    {
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'error' => ['status' => 'INVALID_ARGUMENT', 'message' => $message],
+        ], 400)]);
+
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertUnprocessable()->assertExactJson([
+                'success' => false, 'message' => 'The uploaded image could not be processed.',
+            ]);
+
+        Http::assertSentCount(1);
+    }
+
+    #[TestWith(['nutrition', null])]
+    #[TestWith(['nutrition', ['120']])]
+    #[TestWith(['nutrition.calories', 120])]
+    #[TestWith(['product_name', ['Snack']])]
+    #[TestWith(['ingredients', ['first' => ['original_name' => 'salt']]])]
+    #[TestWith(['ingredients.0.original_name', 123])]
+    #[TestWith(['ingredients.0.myanmar_explanation', false])]
+    #[TestWith(['warnings', 'uncertain'])]
+    #[TestWith(['unreadable_fields.0', 123])]
+    #[TestWith(['allergens.0', ['milk']])]
+    #[TestWith(['health_concerns.0.status', 'certainly_safe'])]
+    #[TestWith(['health_concerns.0.evidence', ['first' => 'salt']])]
+    #[TestWith(['health_concerns.0.evidence.0', 123])]
+    public function test_it_returns_502_for_malformed_structured_fields(string $field, mixed $value): void
+    {
+        Log::spy();
+        $data = [
+            'nutrition' => [], 'ingredients' => [], 'additives' => [], 'allergens' => [],
+            'health_concerns' => [['preference_key' => 'vegan', 'status' => 'unable_to_assess', 'evidence' => [], 'message_my' => 'မသေချာပါ။']],
+            'unreadable_fields' => [], 'warnings' => [],
+        ];
+        data_set($data, $field, $value);
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($data)]]]]],
+        ])]);
+
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertStatus(502)->assertExactJson(['success' => false, 'message' => 'Gemini returned invalid structured data.']);
+
+        Http::assertSentCount(1);
+        Log::shouldHaveReceived('warning')->with('Food label analysis failed.', Mockery::on(
+            fn (array $context): bool => $context['reason'] === 'Gemini returned invalid structured data.',
+        ))->once();
+    }
+
+    public function test_it_returns_502_when_gemini_returns_no_candidate(): void
+    {
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response(['candidates' => []])]);
+
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertStatus(502)->assertJsonPath('success', false);
+
+        Http::assertSentCount(1);
+    }
+
+    public function test_an_unreadable_label_preserves_the_non_retryable_frontend_contract(): void
+    {
+        $data = [
+            'nutrition' => [], 'ingredients' => [], 'additives' => [], 'allergens' => [], 'health_concerns' => [],
+            'unreadable_fields' => ['ingredients', 'nutrition'], 'warnings' => ['The label is unreadable.'],
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($data)]]]]],
+        ])]);
+
+        $response = $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.png')])
+            ->assertOk()->assertJsonPath('success', true)
+            ->assertJsonPath('data.ingredients', [])
+            ->assertJsonPath('data.unreadable_fields', ['ingredients', 'nutrition'])
+            ->assertJsonPath('data.warnings', ['The label is unreadable.'])
+            ->assertJsonPath('data.product_name', null)
+            ->assertJsonPath('data.brand', null)
+            ->assertJsonPath('data.serving_size', null)
+            ->assertJsonPath('data.servings_per_container', null)
+            ->assertJsonPath('data.country_of_origin', null);
+
+        $this->assertCount(11, $response->json('data.nutrition'));
+        $this->assertSame([], array_filter($response->json('data.nutrition'), fn (mixed $value): bool => $value !== null));
+        Http::assertSentCount(1);
+    }
+
+    public function test_it_returns_422_for_an_oversized_image_without_calling_gemini(): void
+    {
+        Http::fake();
+
+        $this->post('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.jpg')->size(10241)])
+            ->assertUnprocessable()->assertJsonPath('success', false)->assertJsonValidationErrors('image');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_it_returns_422_for_a_corrupt_image_without_calling_gemini(): void
+    {
+        Http::fake();
+        $file = UploadedFile::fake()->createWithContent('label.jpg', 'not an image');
+        $upload = new UploadedFile($file->getPathname(), 'label.jpg', 'image/jpeg', null, true);
+
+        $this->post('/api/analyze-food-label', ['image' => $upload])
+            ->assertUnprocessable()->assertJsonPath('success', false)->assertJsonValidationErrors('image');
+
+        Http::assertNothingSent();
+    }
+
+    public function test_it_returns_413_when_the_request_exceeds_the_php_post_limit(): void
+    {
+        Http::fake();
+
+        $this->withServerVariables(['CONTENT_LENGTH' => (string) PHP_INT_MAX])
+            ->post('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.jpg')])
+            ->assertStatus(413)->assertHeader('Content-Type', 'application/json');
+
+        Http::assertNothingSent();
+    }
+
+    #[TestWith([30, 5, 30])]
+    #[TestWith([2, 2, 2])]
+    #[TestWith([0, 1, 1])]
+    public function test_it_bounds_connection_and_request_timeouts(int $configuredTimeout, int $connectionTimeout, int $requestTimeout): void
+    {
+        config(['services.gemini.timeout' => $configuredTimeout]);
+        $sentOptions = [];
+        Http::fake(['generativelanguage.googleapis.com/*' => function (Request $request, array $options) use (&$sentOptions) {
+            $sentOptions = $options;
+
+            return Http::response(['error' => ['status' => 'UNAVAILABLE']], 503);
+        }]);
+
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.jpg')])
+            ->assertStatus(502);
+
+        Http::assertSentCount(1);
+        $this->assertSame($connectionTimeout, $sentOptions['connect_timeout']);
+        $this->assertSame($requestTimeout, $sentOptions['timeout']);
     }
 
     public function test_it_allows_the_local_vite_origin_through_cors(): void
