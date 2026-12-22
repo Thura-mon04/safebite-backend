@@ -1,4 +1,4 @@
-<?php
+noti<?php
 
 namespace App\Http\Controllers;
 
@@ -50,7 +50,7 @@ class ReminderTelegramWebhookController extends Controller
             $subscription = $this->subscriptions->completeTelegramBinding($matches[1], $chatId);
 
             if ($subscription !== null) {
-                $reply = self::START_MESSAGE."\n\nTelegram ချိတ်ဆက်ပြီးပါပြီ။ သတိပေးချက်ရယူရန် အက်ပ်တွင် ဖွင့်ပါ။";
+                $reply = self::START_MESSAGE."\n\nTelegram ချိတ်ဆက်ပြီးပါပြီ။";
             } else {
                 $reply = 'This SafeBite connection link is invalid or expired. Start again from reminder settings.';
             }
