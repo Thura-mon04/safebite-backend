@@ -19,7 +19,7 @@ class ReminderNotification extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            from: new Address((string) config('mail.from.address'), 'ချင့်ချိန်စား'),
+            from: new Address((string) config('mail.from.address'), 'SafeBite'),
             subject: 'ချင့်ချိန်စား — ယနေ့အတွက် စားသောက်မှု သတိပေးချက်',
         );
     }

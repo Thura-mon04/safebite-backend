@@ -13,7 +13,7 @@ class ReminderNotificationTest extends TestCase
 
         $mail = new ReminderNotification('https://example.com/unsubscribe', 'https://example.com/one-click');
 
-        $mail->assertFrom('sender@example.com', 'ချင့်ချိန်စား');
+        $mail->assertFrom('sender@example.com', 'SafeBite');
         $mail->assertHasSubject('ချင့်ချိန်စား — ယနေ့အတွက် စားသောက်မှု သတိပေးချက်');
         $mail->assertSeeInHtml('ချင့်ချိန်စား');
         $mail->assertSeeInHtml('ဒီနေ့အတွက် စားသောက်မှုမှတ်တမ်း မရှိသေးပါ။');

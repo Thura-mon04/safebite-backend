@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Log;
 
 class ReminderTelegramWebhookController extends Controller
 {
+    private const START_MESSAGE = 'System အသုံးပြုခြင်းအတွက် ကျေးဇူးတင်ပါတယ်ခင်ဗျာ။ လူကြီးမင်းရဲ့ Calorie Goal ပြည့်မီဖို့အတွက် ကျွန်တော်တို့ဘက်က အစွမ်းကုန် remind လုပ်ပေးပါမယ်ခင်ဗျ။ 😇😇😇';
+
     public function __construct(
         private readonly ReminderSubscriptionStore $subscriptions,
         private readonly ReminderDeliveryService $delivery,
@@ -38,11 +40,17 @@ class ReminderTelegramWebhookController extends Controller
 
         $chatId = (string) $chatId;
 
+        if (preg_match('/^\/start(?:@[A-Za-z0-9_]+)?$/', trim($text)) === 1) {
+            $this->replySafely($chatId, self::START_MESSAGE."\n\nသတိပေးချက်ရယူရန် အက်ပ်၏ reminder settings မှ Telegram ကို ချိတ်ဆက်ပြီး ဖွင့်ပါ။");
+
+            return response()->json(['ok' => true]);
+        }
+
         if (preg_match('/^\/start(?:@[A-Za-z0-9_]+)?\s+([A-Za-z0-9_-]{43})$/', trim($text), $matches) === 1) {
             $subscription = $this->subscriptions->completeTelegramBinding($matches[1], $chatId);
 
             if ($subscription !== null) {
-                $reply = 'Telegram is connected to SafeBite. Return to the app and enable reminders when you are ready.';
+                $reply = self::START_MESSAGE."\n\nTelegram ချိတ်ဆက်ပြီးပါပြီ။ သတိပေးချက်ရယူရန် အက်ပ်တွင် ဖွင့်ပါ။";
             } else {
                 $reply = 'This SafeBite connection link is invalid or expired. Start again from reminder settings.';
             }
