@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Middleware\AuthenticateReminderDevice;
+use App\Http\Middleware\ThrottleReminderRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -13,7 +15,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->alias([
+            'reminder.device' => AuthenticateReminderDevice::class,
+            'reminder.throttle' => ThrottleReminderRequests::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

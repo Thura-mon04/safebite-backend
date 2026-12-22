@@ -30,5 +30,6 @@ class AppServiceProvider extends ServiceProvider
                 ], 429, ['Retry-After' => $headers['Retry-After'] ?? '60']),
             );
         });
+
     }
 }
