@@ -1,4 +1,4 @@
-noti<?php
+<?php
 
 namespace App\Http\Controllers;
 

@@ -36,6 +36,7 @@ class AnalyzeFoodLabelTest extends TestCase
         ], 200)]);
 
         $expectedData = $labelData;
+        $expectedData['e_number_details'] = [];
         $expectedData['nutrition'] = [
             'calories' => '120', 'total_fat' => null, 'saturated_fat' => null, 'trans_fat' => null,
             'cholesterol' => null, 'sodium' => null, 'total_carbohydrates' => null,
@@ -56,6 +57,10 @@ class AnalyzeFoodLabelTest extends TestCase
             && $request->hasHeader('x-goog-api-key', 'test-key')
             && str_contains($request['contents'][0]['parts'][0]['text'], '"dietary_preferences":["vegan"]')
             && str_contains($request['contents'][0]['parts'][0]['text'], '"allergens_to_avoid":["milk"]')
+            && str_contains($request['contents'][0]['parts'][0]['text'], 'E120 (cochineal, carminic acid, carmine)')
+            && str_contains($request['contents'][0]['parts'][0]['text'], 'mark vegan and vegetarian preferences as needs_review')
+            && str_contains($request['contents'][0]['parts'][0]['text'], 'E124 (Cochineal Red A) and E132 (Indigo Carmine) are different colours')
+            && str_contains($request['contents'][0]['parts'][0]['text'], 'if the visible label does not establish whether it fits a selected preference, use unable_to_assess')
             && ! str_contains($request->url(), 'key='));
     }
 
@@ -121,6 +126,112 @@ class AnalyzeFoodLabelTest extends TestCase
             $request['contents'][0]['parts'][0]['text'],
             '"dietary_preferences":["low_salt"]',
         ));
+    }
+
+    #[TestWith(['E 120', 'E120'])]
+    #[TestWith(['Colour (120)', 'E120'])]
+    #[TestWith(['carmine', 'E120'])]
+    #[TestWith(['INS 904', 'E904'])]
+    #[TestWith(['E-441', 'E441'])]
+    #[TestWith(['E542', 'E542'])]
+    public function test_it_flags_animal_derived_additives_for_vegan_and_vegetarian_preferences(string $labelText, string $code): void
+    {
+        $labelData = [
+            'nutrition' => [],
+            'ingredients' => [['original_name' => $labelText, 'myanmar_explanation' => null]],
+            'additives' => [], 'allergens' => [],
+            'health_concerns' => [['preference_key' => 'vegan', 'status' => 'no_conflict_detected', 'evidence' => [], 'message_my' => '']],
+            'unreadable_fields' => [], 'warnings' => [],
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]],
+        ])]);
+
+        $this->postJson('/api/analyze-food-label', [
+            'image' => UploadedFile::fake()->image('label.jpg'),
+            'dietary_preferences' => ['vegan', 'vegetarian'],
+        ])->assertOk()
+            ->assertJsonPath('data.e_number_details.0.e_number', $code)
+            ->assertJsonPath('data.e_number_details.0.recognized', true)
+            ->assertJsonPath('data.e_number_details.0.evidence', [$labelText])
+            ->assertJsonPath('data.e_number_details.0.dietary_assessments.vegan', 'needs_review')
+            ->assertJsonPath('data.e_number_details.0.dietary_assessments.vegetarian', 'needs_review')
+            ->assertJsonPath('data.health_concerns.0.status', 'needs_review')
+            ->assertJsonPath('data.health_concerns.0.evidence', [$labelText])
+            ->assertJsonPath('data.health_concerns.1.preference_key', 'vegetarian')
+            ->assertJsonPath('data.health_concerns.1.status', 'needs_review');
+    }
+
+    public function test_it_reports_uncertain_sources_and_does_not_downgrade_existing_conflicts(): void
+    {
+        $labelData = [
+            'nutrition' => [], 'ingredients' => [], 'additives' => ['E322', 'E 471'], 'allergens' => [],
+            'health_concerns' => [['preference_key' => 'vegan', 'status' => 'needs_review', 'evidence' => ['milk'], 'message_my' => 'နို့ပါဝင်သည်။']],
+            'unreadable_fields' => [], 'warnings' => [],
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]],
+        ])]);
+
+        $this->postJson('/api/analyze-food-label', [
+            'image' => UploadedFile::fake()->image('label.jpg'),
+            'dietary_preferences' => ['vegan', 'halal'],
+        ])->assertOk()
+            ->assertJsonPath('data.e_number_details.0.name', 'Lecithins')
+            ->assertJsonPath('data.e_number_details.0.dietary_assessments.vegan', 'unable_to_assess')
+            ->assertJsonPath('data.e_number_details.1.e_number', 'E471')
+            ->assertJsonPath('data.e_number_details.1.dietary_assessments.halal', 'unable_to_assess')
+            ->assertJsonPath('data.health_concerns.0.status', 'needs_review')
+            ->assertJsonPath('data.health_concerns.0.evidence', ['milk', 'E322', 'E 471'])
+            ->assertJsonPath('data.health_concerns.1.status', 'unable_to_assess');
+    }
+
+    public function test_it_distinguishes_similarly_named_colours_subtypes_and_unknown_codes(): void
+    {
+        $labelData = [
+            'nutrition' => [],
+            'ingredients' => [
+                ['original_name' => 'Cochineal Red A', 'myanmar_explanation' => null],
+                ['original_name' => 'Indigo Carmine', 'myanmar_explanation' => null],
+            ],
+            'additives' => ['E 160b(ii)', 'E1200', 'E9999'], 'allergens' => [], 'health_concerns' => [],
+            'unreadable_fields' => [], 'warnings' => [],
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]],
+        ])]);
+
+        $this->postJson('/api/analyze-food-label', [
+            'image' => UploadedFile::fake()->image('label.jpg'),
+            'dietary_preferences' => ['vegan'],
+        ])->assertOk()
+            ->assertJsonPath('data.e_number_details.0.e_number', 'E124')
+            ->assertJsonPath('data.e_number_details.1.e_number', 'E132')
+            ->assertJsonPath('data.e_number_details.2.e_number', 'E160B(II)')
+            ->assertJsonPath('data.e_number_details.2.recognized', true)
+            ->assertJsonPath('data.e_number_details.3.e_number', 'E1200')
+            ->assertJsonPath('data.e_number_details.4.e_number', 'E9999')
+            ->assertJsonPath('data.e_number_details.4.name', null)
+            ->assertJsonPath('data.e_number_details.4.recognized', false)
+            ->assertJsonPath('data.health_concerns.0.status', 'unable_to_assess');
+    }
+
+    public function test_it_checks_e_numbers_without_dietary_preferences(): void
+    {
+        $labelData = [
+            'nutrition' => [], 'ingredients' => [], 'additives' => ['E120'], 'allergens' => [],
+            'health_concerns' => [], 'unreadable_fields' => [], 'warnings' => [],
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]],
+        ])]);
+
+        $this->postJson('/api/analyze-food-label', [
+            'image' => UploadedFile::fake()->image('label.jpg'),
+        ])->assertOk()
+            ->assertJsonPath('data.e_number_details.0.e_number', 'E120')
+            ->assertJsonPath('data.e_number_details.0.recognized', true)
+            ->assertJsonPath('data.health_concerns', []);
     }
 
     public function test_it_handles_gemini_errors_and_invalid_json(): void

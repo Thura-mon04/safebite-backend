@@ -19,7 +19,7 @@ class ReminderEmailOtp extends Mailable
     {
         return new Envelope(
             from: new Address((string) config('mail.from.address'), 'SafeBite'),
-            subject: 'ချင့်ချိန်စား အီးမေးလ်အတည်ပြုကုဒ်',
+            subject: 'SafeBite အီးမေးလ်အတည်ပြုကုဒ်',
         );
     }
 
