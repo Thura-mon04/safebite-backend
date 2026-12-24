@@ -37,6 +37,10 @@ class AnalyzeFoodLabelTest extends TestCase
 
         $expectedData = $labelData;
         $expectedData['e_number_details'] = [];
+        $expectedData['expiry_date_text'] = null;
+        $expectedData['expiry_date'] = null;
+        $expectedData['expiry_status'] = 'unknown';
+        $expectedData['expiry_alert'] = null;
         $expectedData['nutrition'] = [
             'calories' => '120', 'total_fat' => null, 'saturated_fat' => null, 'trans_fat' => null,
             'cholesterol' => null, 'sodium' => null, 'total_carbohydrates' => null,
@@ -54,6 +58,7 @@ class AnalyzeFoodLabelTest extends TestCase
         Http::assertSent(fn (Request $request): bool => str_contains($request->url(), 'generativelanguage.googleapis.com')
             && isset($request['contents'])
             && isset($request['generationConfig']['responseJsonSchema'])
+            && isset($request['generationConfig']['responseJsonSchema']['properties']['expiry_date'])
             && $request->hasHeader('x-goog-api-key', 'test-key')
             && str_contains($request['contents'][0]['parts'][0]['text'], '"dietary_preferences":["vegan"]')
             && str_contains($request['contents'][0]['parts'][0]['text'], '"allergens_to_avoid":["milk"]')
@@ -61,7 +66,55 @@ class AnalyzeFoodLabelTest extends TestCase
             && str_contains($request['contents'][0]['parts'][0]['text'], 'mark vegan and vegetarian preferences as needs_review')
             && str_contains($request['contents'][0]['parts'][0]['text'], 'E124 (Cochineal Red A) and E132 (Indigo Carmine) are different colours')
             && str_contains($request['contents'][0]['parts'][0]['text'], 'if the visible label does not establish whether it fits a selected preference, use unable_to_assess')
+            && str_contains($request['contents'][0]['parts'][0]['text'], 'Never guess a date or treat manufacture, production, packing, best-before dates or batch codes as expiry dates')
             && ! str_contains($request->url(), 'key='));
+    }
+
+    #[TestWith(['2025-05-09', 'expired', 'ဤထုတ်ကုန်သည် သက်တမ်းကုန်ဆုံးနေပါသည်။ မစားသုံးပါနှင့်။', ['This product has expired. Do not consume it.']])]
+    #[TestWith(['2025-05-10', 'not_expired', null, []])]
+    #[TestWith(['2025-05-11', 'not_expired', null, []])]
+    public function test_it_assesses_expiry_dates_and_warns_against_consuming_expired_food(string $date, string $status, ?string $alert, array $warnings): void
+    {
+        $this->travelTo(now()->setDate(2025, 5, 10)->setTime(12, 0));
+        $labelData = [
+            'nutrition' => [], 'ingredients' => [], 'additives' => [], 'allergens' => [], 'health_concerns' => [],
+            'unreadable_fields' => [], 'warnings' => [], 'expiry_date_text' => 'EXP '.$date, 'expiry_date' => $date,
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]],
+        ])]);
+
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.jpg')])
+            ->assertOk()
+            ->assertJsonPath('data.expiry_date_text', 'EXP '.$date)
+            ->assertJsonPath('data.expiry_date', $date)
+            ->assertJsonPath('data.expiry_status', $status)
+            ->assertJsonPath('data.expiry_alert', $alert)
+            ->assertJsonPath('data.warnings', $warnings);
+    }
+
+    #[TestWith(['EXP 03/04/2025', null])]
+    #[TestWith(['EXP 2025-02-30', '2025-02-30'])]
+    #[TestWith(['EXP 05/2025', '2025-05'])]
+    #[TestWith([null, '2025-05-09'])]
+    public function test_it_does_not_assess_missing_ambiguous_or_invalid_expiry_dates(?string $text, ?string $date): void
+    {
+        $this->travelTo(now()->setDate(2025, 5, 10)->setTime(12, 0));
+        $labelData = [
+            'nutrition' => [], 'ingredients' => [], 'additives' => [], 'allergens' => [], 'health_concerns' => [],
+            'unreadable_fields' => [], 'warnings' => [], 'expiry_date_text' => $text, 'expiry_date' => $date,
+        ];
+        Http::fake(['generativelanguage.googleapis.com/*' => Http::response([
+            'candidates' => [['content' => ['parts' => [['text' => json_encode($labelData)]]]]],
+        ])]);
+
+        $this->postJson('/api/analyze-food-label', ['image' => UploadedFile::fake()->image('label.jpg')])
+            ->assertOk()
+            ->assertJsonPath('data.expiry_date_text', $text)
+            ->assertJsonPath('data.expiry_date', null)
+            ->assertJsonPath('data.expiry_status', 'unknown')
+            ->assertJsonPath('data.expiry_alert', null)
+            ->assertJsonPath('data.warnings', []);
     }
 
     #[TestWith(['cURL error 6: Could not resolve host; test-key'])]
