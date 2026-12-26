@@ -45,6 +45,8 @@ return [
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
         'bot_username' => env('TELEGRAM_BOT_USERNAME'),
         'webhook_secret' => env('TELEGRAM_WEBHOOK_SECRET'),
+        'feedback_bot_token' => env('TELEGRAM_FEEDBACK_BOT_TOKEN'),
+        'feedback_chat_id' => env('TELEGRAM_FEEDBACK_CHAT_ID'),
     ],
 
 ];

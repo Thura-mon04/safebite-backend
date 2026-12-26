@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\FoodLabelController;
 use App\Http\Controllers\ReminderSubscriptionController;
 use App\Http\Controllers\ReminderTelegramWebhookController;
@@ -12,6 +13,10 @@ Route::get('/health', function (): JsonResponse {
 })->name('api.health');
 
 Route::post('/analyze-food-label', [FoodLabelController::class, 'analyze'])->middleware('throttle:food-label-analysis');
+
+Route::post('/feedback', [FeedbackController::class, 'store'])
+    ->middleware('throttle:feedback')
+    ->name('api.feedback.store');
 
 Route::prefix('reminders')->name('api.reminders.')->group(function (): void {
     Route::post('/subscriptions', [ReminderSubscriptionController::class, 'store'])

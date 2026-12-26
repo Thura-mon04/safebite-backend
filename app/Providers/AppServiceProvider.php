@@ -22,6 +22,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        RateLimiter::for('feedback', function (Request $request): Limit {
+            return Limit::perMinute(5)->by($request->ip())->response(
+                fn (Request $request, array $headers) => response()->json([
+                    'success' => false,
+                    'message' => 'Too many feedback submissions. Please retry shortly.',
+                ], 429, ['Retry-After' => $headers['Retry-After'] ?? '60']),
+            );
+        });
+
         RateLimiter::for('food-label-analysis', function (Request $request): Limit {
             return Limit::perMinute(10)->by($request->ip())->response(
                 fn (Request $request, array $headers) => response()->json([
