@@ -1,0 +1,60 @@
+name: SafeBite reminders
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: safebite-reminders
+  cancel-in-progress: false
+jobs:
+  reminders:
+    if: ${{ vars.REMINDERS_ENABLED == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: redis
+          coverage: none
+      - name: Install dependencies
+        run: composer install --no-dev --prefer-dist --no-interaction --no-progress --no-scripts
+      - name: Discover packages
+        run: php artisan package:discover --ansi
+      - name: Run due reminders
+        env:
+          APP_ENV: production
+          APP_URL: ${{ vars.REMINDER_APP_URL }}
+          APP_DEBUG: 'false'
+          LOG_CHANNEL: stderr
+          APP_NAME: ${{ vars.REMINDER_APP_NAME }}
+          APP_KEY: ${{ secrets.REMINDER_APP_KEY }}
+          SAFEBITE_WEBSITE_URL: ${{ vars.REMINDER_WEBSITE_URL }}
+          REDIS_CLIENT: phpredis
+          REDIS_URL: ${{ secrets.REMINDER_REDIS_URL }}
+          REDIS_PREFIX: ${{ vars.REMINDER_REDIS_PREFIX }}
+          REDIS_DB: ${{ vars.REMINDER_REDIS_DB }}
+          REDIS_CACHE_DB: ${{ vars.REMINDER_REDIS_CACHE_DB }}
+          CACHE_PREFIX: ${{ vars.REMINDER_CACHE_PREFIX }}
+          MAIL_MAILER: smtp
+          MAIL_SCHEME: ${{ vars.REMINDER_MAIL_SCHEME }}
+          MAIL_HOST: ${{ vars.REMINDER_MAIL_HOST }}
+          MAIL_PORT: ${{ vars.REMINDER_MAIL_PORT }}
+          MAIL_USERNAME: ${{ secrets.REMINDER_MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.REMINDER_MAIL_PASSWORD }}
+          MAIL_FROM_ADDRESS: ${{ vars.REMINDER_MAIL_FROM_ADDRESS }}
+          MAIL_FROM_NAME: ${{ vars.REMINDER_MAIL_FROM_NAME }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.REMINDER_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_USERNAME: ${{ vars.REMINDER_TELEGRAM_BOT_USERNAME }}
+          TELEGRAM_WEBHOOK_SECRET: ${{ secrets.REMINDER_TELEGRAM_WEBHOOK_SECRET }}
+        run: |
+          for name in APP_NAME APP_URL APP_KEY SAFEBITE_WEBSITE_URL REDIS_URL REDIS_PREFIX REDIS_DB REDIS_CACHE_DB CACHE_PREFIX MAIL_SCHEME MAIL_HOST MAIL_PORT MAIL_USERNAME MAIL_PASSWORD MAIL_FROM_ADDRESS MAIL_FROM_NAME TELEGRAM_BOT_TOKEN TELEGRAM_BOT_USERNAME TELEGRAM_WEBHOOK_SECRET; do
+            if [ -z "${!name}" ]; then
+              echo "Missing required configuration: $name" >&2
+              exit 1
+            fi
+          done
+          php artisan reminders:run
