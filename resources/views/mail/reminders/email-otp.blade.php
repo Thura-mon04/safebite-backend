@@ -15,7 +15,7 @@
                             <p style="margin: 0 0 28px; color: #287a53; font-size: 20px; font-weight: 700;">SafeBite</p>
                             <p style="margin: 0 0 12px; color: #287a53; font-size: 13px; font-weight: 700; letter-spacing: 0.08em;">EMAIL VERIFICATION</p>
                             <h1 style="margin: 0 0 16px; color: #203329; font-size: 24px; line-height: 1.6;">အီးမေးလ်ကို အတည်ပြုပါ</h1>
-                            <p style="margin: 0 0 24px; color: #586a60; font-size: 15px; line-height: 1.9;">သတိပေးချက်များ ရယူရန် အောက်ပါကုဒ်ကို အက်ပ်တွင် ထည့်သွင်းပါ။</p>
+                            <p style="margin: 0 0 24px; color: #586a60; font-size: 15px; line-height: 1.9;">သတိပေးချက်များ ရယူရန် အောက်ပါကုဒ်ကို SafeBite ဝဘ်ဆိုဒ်တွင် ထည့်သွင်းပါ။</p>
                             <table role="presentation" style="width: 100%; border-collapse: separate; border-spacing: 0; background-color: #edf7ef; border: 1px solid #d2e9d7; border-radius: 14px;">
                                 <tr>
                                     <td align="center" style="padding: 22px 12px;">

@@ -16,6 +16,7 @@ class ReminderEmailOtpTest extends TestCase
         $mail->assertFrom('sender@example.com', 'SafeBite');
         $mail->assertHasSubject('SafeBite အီးမေးလ်အတည်ပြုကုဒ်');
         $mail->assertSeeInHtml('SafeBite');
+        $mail->assertSeeInHtml('SafeBite ဝဘ်ဆိုဒ်တွင် ထည့်သွင်းပါ။');
         $mail->assertSeeInHtml('012345');
         $mail->assertSeeInHtml('2 မိနစ်');
     }

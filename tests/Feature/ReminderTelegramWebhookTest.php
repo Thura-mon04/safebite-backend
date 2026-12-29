@@ -31,7 +31,7 @@ class ReminderTelegramWebhookTest extends TestCase
 
         Http::assertSent(fn (Request $request): bool => $request['chat_id'] === '123'
             && str_starts_with($request['text'], self::START_MESSAGE)
-            && str_contains($request['text'], 'reminder settings'));
+            && str_contains($request['text'], 'SafeBite ဝဘ်ဆိုဒ်ရှိ reminder settings'));
     }
 
     public function test_valid_start_link_connects_the_subscription_and_sends_welcome(): void

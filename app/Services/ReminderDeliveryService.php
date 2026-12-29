@@ -71,7 +71,7 @@ class ReminderDeliveryService
             throw new RuntimeException('Telegram reminder subscription has no verified chat.');
         }
 
-        $this->sendTelegramMessage($chatId, 'You have not logged any food intake today. Open SafeBite to record your intake.');
+        $this->sendTelegramMessage($chatId, 'ဒီနေ့ စားသောက်ခဲ့တာလေးတွေ မှတ်တမ်းမတင်ရသေးဘူးနော်။ အချိန်ရတဲ့အခါ SafeBite ဝဘ်ဆိုဒ်ကို ဖွင့်ပြီး မှတ်တမ်းတင်ထားလိုက်ပါ 😊');
     }
 
     public function telegramStartUrl(string $token): ?string

@@ -41,7 +41,7 @@ class ReminderTelegramWebhookController extends Controller
         $chatId = (string) $chatId;
 
         if (preg_match('/^\/start(?:@[A-Za-z0-9_]+)?$/', trim($text)) === 1) {
-            $this->replySafely($chatId, self::START_MESSAGE."\n\nသတိပေးချက်ရယူရန် အက်ပ်၏ reminder settings မှ Telegram ကို ချိတ်ဆက်ပြီး ဖွင့်ပါ။");
+            $this->replySafely($chatId, self::START_MESSAGE."\n\nသတိပေးချက်ရယူရန် SafeBite ဝဘ်ဆိုဒ်ရှိ reminder settings မှ Telegram ကို ချိတ်ဆက်ပြီး ဖွင့်ပါ။");
 
             return response()->json(['ok' => true]);
         }

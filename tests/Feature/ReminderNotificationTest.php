@@ -16,7 +16,9 @@ class ReminderNotificationTest extends TestCase
         $mail->assertFrom('sender@example.com', 'SafeBite');
         $mail->assertHasSubject('SafeBite — ယနေ့အတွက် စားသောက်မှု သတိပေးချက်');
         $mail->assertSeeInHtml('SafeBite');
-        $mail->assertSeeInHtml('ဒီနေ့အတွက် စားသောက်မှုမှတ်တမ်း မရှိသေးပါ။');
+        $mail->assertSeeInHtml('နေ့စဉ် သတိပေးချက်');
+        $mail->assertSeeInHtml('ဒီနေ့ စားသောက်ခဲ့တာလေးတွေ မှတ်တမ်းမတင်ရသေးဘူးနော်။');
+        $mail->assertSeeInHtml('SafeBite ဝဘ်ဆိုဒ်ကို ဖွင့်ပြီး');
         $mail->assertSeeInHtml('https://example.com/unsubscribe');
         $this->assertSame('<https://example.com/one-click>', $mail->headers()->text['List-Unsubscribe']);
         $this->assertSame('List-Unsubscribe=One-Click', $mail->headers()->text['List-Unsubscribe-Post']);
