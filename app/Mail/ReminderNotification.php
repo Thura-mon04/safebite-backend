@@ -14,7 +14,7 @@ class ReminderNotification extends Mailable
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public string $unsubscribeUrl, public string $oneClickUnsubscribeUrl) {}
+    public function __construct(public string $unsubscribeUrl, public string $oneClickUnsubscribeUrl, public string $websiteUrl) {}
 
     public function envelope(): Envelope
     {

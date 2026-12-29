@@ -47,6 +47,8 @@ class ReminderDeliveryService
     /** @param array{id: string, channel: string, email?: string|null, telegram_chat_id?: string|null} $subscription */
     public function sendReminder(array $subscription, string $unsubscribeToken): void
     {
+        $websiteUrl = (string) config('app.website_url');
+
         if ($subscription['channel'] === 'email') {
             if (! $this->emailConfigured()) {
                 throw new RuntimeException('Email delivery is not configured.');
@@ -60,7 +62,7 @@ class ReminderDeliveryService
 
             $unsubscribeUrl = route('reminders.email-unsubscribe.show', ['token' => $unsubscribeToken]);
             $oneClickUnsubscribeUrl = route('api.reminders.email-unsubscribe', ['token' => $unsubscribeToken]);
-            Mail::to($email)->send(new ReminderNotification($unsubscribeUrl, $oneClickUnsubscribeUrl));
+            Mail::to($email)->send(new ReminderNotification($unsubscribeUrl, $oneClickUnsubscribeUrl, $websiteUrl));
 
             return;
         }
@@ -71,7 +73,7 @@ class ReminderDeliveryService
             throw new RuntimeException('Telegram reminder subscription has no verified chat.');
         }
 
-        $this->sendTelegramMessage($chatId, 'ဒီနေ့ စားသောက်ခဲ့တာလေးတွေ မှတ်တမ်းမတင်ရသေးဘူးနော်။ အချိန်ရတဲ့အခါ SafeBite ဝဘ်ဆိုဒ်ကို ဖွင့်ပြီး မှတ်တမ်းတင်ထားလိုက်ပါ 😊');
+        $this->sendTelegramMessage($chatId, "ဒီနေ့ စားသောက်ခဲ့တာလေးတွေ မှတ်တမ်းမတင်ရသေးဘူးနော်။ အချိန်ရတဲ့အခါ SafeBite ဝဘ်ဆိုဒ်ကို ဖွင့်ပြီး မှတ်တမ်းတင်ထားလိုက်ပါ 😊\n\n".$websiteUrl);
     }
 
     public function telegramStartUrl(string $token): ?string

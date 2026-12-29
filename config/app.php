@@ -54,6 +54,8 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    'website_url' => env('SAFEBITE_WEBSITE_URL', 'https://safebite-vision.vercel.app/'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Timezone

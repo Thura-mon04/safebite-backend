@@ -26,6 +26,7 @@
                             </table>
                             <p style="margin: 28px 0 0; color: #78877d; font-size: 13px; line-height: 1.9;">ဤအီးမေးလ်ကို သတိပေးချက် ဖွင့်ထားသောကြောင့် လက်ခံရရှိခြင်းဖြစ်ပါသည်။</p>
                             <p style="margin: 8px 0 0; font-size: 13px; line-height: 1.9;"><a href="{{ $unsubscribeUrl }}" style="color: #52735e; text-decoration: underline;">အီးမေးလ် သတိပေးချက်များကို ပိတ်ရန်</a></p>
+                            <p style="margin: 24px 0 0; font-size: 14px; line-height: 1.9;"><a href="{{ $websiteUrl }}" style="color: #206b48; text-decoration: underline;">{{ $websiteUrl }}</a></p>
                         </td>
                     </tr>
                 </table>
