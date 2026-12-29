@@ -20,7 +20,7 @@ ENV PORT=10000 \
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libicu-dev libpq-dev libzip-dev unzip \
-    && docker-php-ext-install -j "$(nproc)" intl pdo_mysql pdo_pgsql zip opcache \
+    && docker-php-ext-install -j "$(nproc)" intl pdo_mysql pdo_pgsql zip \
     && pecl install redis-6.3.0 \
     && docker-php-ext-enable redis \
     && a2enmod rewrite \
